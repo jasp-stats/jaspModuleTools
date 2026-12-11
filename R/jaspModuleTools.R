@@ -180,10 +180,19 @@ updateLockfile <- function(moduledir, jaspModuleDependenciesOnly = FALSE) {
     processedRecords <- c(oldRecords, newjaspRecords)
   }
 
+  if (jaspModuleDependenciesOnly && !is.null(currentRecords$R$Repositories)) {
+    lockfileRepos <- unlist(currentRecords$R$Repositories)
+  } else {
+    lockfileRepos <- mergeLockfileRepositories(getOption("repos"), attr(newRecords, "repositories"))
+  }
+
   #write the new records
   if(fs::file_exists(lockfilePath))
     fs::file_delete(lockfilePath)
-  lockfile <- renv:::renv_lockfile_init(NULL)
+  lockfile <- withr::with_options(
+    list(repos = lockfileRepos),
+    renv:::renv_lockfile_init(NULL)
+  )
   lockfile <- renv::record(processedRecords, lockfile = lockfile)
   renv::lockfile_write(lockfile, lockfilePath)
   sprintf('renv lockfile written for: %s', moduledir)

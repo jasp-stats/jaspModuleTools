@@ -1,7 +1,112 @@
 ################################# Lock file stuff ##################################################
 
 
+resolveMatchingBiocMirror <- function(repos = getOption("repos")) {
+  biocMirror <- getOption("BioC_mirror")
+  if (!is.null(biocMirror) && nzchar(biocMirror))
+    return(biocMirror)
+
+  if (is.null(repos) || length(repos) == 0L)
+    return(NULL)
+
+  cranUrl <- if (!is.null(names(repos)) && "CRAN" %in% names(repos)) {
+    repos[["CRAN"]]
+  } else {
+    repos[[1L]]
+  }
+  if (is.null(cranUrl) || is.na(cranUrl) || !nzchar(cranUrl))
+    return(NULL)
+
+  m <- regexec(
+    "^https?://packagemanager\\.posit\\.co/cran/(?:__linux__/[^/]+/)?([0-9]{4}-[0-9]{2}-[0-9]{2}|latest)/?$",
+    cranUrl
+  )
+  matched <- regmatches(cranUrl, m)[[1L]]
+  if (length(matched) >= 2L && nzchar(matched[[2L]]))
+    return(paste0("https://packagemanager.posit.co/bioconductor/", matched[[2L]]))
+
+  NULL
+}
+
+extractUsedRepositories <- function(dat, indices) {
+  urls <- unique(unlist(lapply(indices, function(i) {
+    u <- dat$metadata[[i]][["RemoteRepos"]]
+    if (is.character(u) && length(u) == 1L && !is.na(u) && nzchar(u)) u else NULL
+  })))
+  if (length(urls) == 0L)
+    return(character())
+
+  normalizeUrl <- function(x) sub("/+$", "", x)
+  repoTable <- pkgcache::repo_get()
+  tableNorm <- normalizeUrl(repoTable$url)
+
+  result <- character()
+  extraIdx <- 1L
+  for (u in urls) {
+    uNorm <- normalizeUrl(u)
+    hit <- which(tableNorm == uNorm)
+    if (length(hit) > 0L) {
+      repoName <- repoTable$name[hit[[1L]]]
+      repoUrl  <- repoTable$url[hit[[1L]]]
+    } else {
+      repoName <- paste0("Repository", extraIdx)
+      extraIdx <- extraIdx + 1L
+      repoUrl  <- u
+    }
+    if (!(uNorm %in% normalizeUrl(result))) {
+      result[[repoName]] <- repoUrl
+    }
+  }
+  result
+}
+
+mergeLockfileRepositories <- function(baseRepos, extraRepos) {
+  normalizeUrl <- function(x) sub("/+$", "", x)
+
+  merged <- character()
+  if (!is.null(baseRepos) && length(baseRepos) > 0L) {
+    baseVec <- unlist(baseRepos)
+    baseNames <- names(baseVec)
+    if (is.null(baseNames))
+      baseNames <- rep("", length(baseVec))
+    for (i in seq_along(baseVec)) {
+      url <- unname(baseVec[[i]])
+      nm <- baseNames[[i]]
+      if (!nzchar(nm))
+        nm <- if (i == 1L && !("CRAN" %in% names(merged))) "CRAN" else paste0("Repository", i)
+      merged[[nm]] <- url
+    }
+  }
+
+  if (!is.null(extraRepos) && length(extraRepos) > 0L) {
+    extraNames <- names(extraRepos)
+    for (i in seq_along(extraRepos)) {
+      url <- unname(extraRepos[[i]])
+      nm <- if (!is.null(extraNames) && nzchar(extraNames[[i]])) extraNames[[i]] else paste0("Repository", i)
+      if (nm %in% names(merged) && identical(merged[[nm]], "@CRAN@")) {
+        merged[[nm]] <- url
+        next
+      }
+      if (normalizeUrl(url) %in% normalizeUrl(merged))
+        next
+      if (nm %in% names(merged)) {
+        k <- 2L
+        while (paste0(nm, k) %in% names(merged)) k <- k + 1L
+        nm <- paste0(nm, k)
+      }
+      merged[[nm]] <- url
+    }
+  }
+
+  merged
+}
+
 getRecordsFromPkgdepends <- function(modulePkg) {
+  biocMirror <- resolveMatchingBiocMirror()
+  if (!is.null(biocMirror)) {
+    withr::local_options(list(BioC_mirror = biocMirror))
+  }
+
   pd <- pkgdepends::new_pkg_deps(paste0('./', modulePkg))
   pd$set_solve_policy(policy = "upgrade")
   pd$solve()
@@ -9,7 +114,6 @@ getRecordsFromPkgdepends <- function(modulePkg) {
   res <- pd$get_solution()
   dat <- res$data
 
-  # this could be expanded but we currently do not support other repos anyway...
   fromRepository <- which(dat$type == "standard")
   fromGitHub     <- which(dat$type == "github")
   fromInstalled  <- which(dat$type == "installed")
@@ -39,7 +143,11 @@ getRecordsFromPkgdepends <- function(modulePkg) {
     )
   }), dat$package[fromGitHub])
 
+  usedRepos <- extractUsedRepositories(dat, fromRepository)
+
   combinedRecords <- c(recordsFromInstalled, recordsFromGithub, recordsFromRepository)
+  attr(combinedRecords, "repositories") <- usedRepos
+  combinedRecords
 }
 
 
