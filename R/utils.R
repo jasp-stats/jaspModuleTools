@@ -291,6 +291,8 @@ expandCellarIntoRenvCache <- function(cellardir) {
 framework_resources <- "@executable_path/../Frameworks/R.framework/Versions/Current/Resources/"
 linkPrefixMapToJASP <- c(
   "^/Library/Frameworks/R.framework/Versions/.*/Resources/lib"      = paste0(framework_resources, "lib"),
+  "^/opt/jags/.*/lib"                                               = paste0(framework_resources, "opt/jags/lib"),
+  "^/opt/jags/lib"                                                  = paste0(framework_resources, "opt/jags/lib"),
   "^/usr/local/lib/libjags"                                         = paste0(framework_resources, "opt/jags/lib/libjags"),
   "^/usr/local/lib/libjrmath"                                       = paste0(framework_resources, "opt/jags/lib/libjrmath"),
   "^/usr/local/lib"                                                 = paste0(framework_resources, "opt/local/lib"),
