@@ -130,17 +130,22 @@ getRecordsFromPkgdepends <- function(modulePkg) {
 
   recordsFromGithub <- setNames(lapply(fromGitHub, function(i) {
     required <- dat$deps[[i]]$type != "enhances" & dat$deps[[i]]$type != "suggests"
-    list(
+    meta <- dat$metadata[[i]]
+    rec <- list(
       Package        = dat$package[i],
       Version        = dat$version[i],
       Source         = "GitHub",
       Requirements   = unique(dat$deps[[i]]$package[required]),
-      RemoteType     = dat$metadata[[i]][["RemoteType"]],
-      RemoteHost     = dat$metadata[[i]][["RemoteHost"]],
-      RemoteUsername = dat$metadata[[i]][["RemoteUsername"]],
-      RemoteRepo     = dat$metadata[[i]][["RemoteRepo"]],
-      RemoteSha      = dat$metadata[[i]][["RemoteSha"]]
+      RemoteType     = meta[["RemoteType"]],
+      RemoteHost     = meta[["RemoteHost"]],
+      RemoteUsername = meta[["RemoteUsername"]],
+      RemoteRepo     = meta[["RemoteRepo"]],
+      RemoteSha      = meta[["RemoteSha"]]
     )
+    if ("RemoteSubdir" %in% names(meta) && !is.na(meta[["RemoteSubdir"]]) && nzchar(meta[["RemoteSubdir"]])) {
+      rec$RemoteSubdir <- meta[["RemoteSubdir"]]
+    }
+    rec
   }), dat$package[fromGitHub])
 
   usedRepos <- extractUsedRepositories(dat, fromRepository)
